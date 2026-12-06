@@ -1,5 +1,5 @@
 // Care Companion service worker: offline support + notification clicks.
-const CACHE = 'care-companion-v8';
+const CACHE = 'care-companion-v9';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -1097,16 +1097,101 @@ const AUTH_ERRORS = {
   password: 'The password needs at least 4 letters or numbers.',
   match: 'The two passwords are not the same. Please type them again.',
   offline: 'Login works when Care Companion is opened from its shortcut on this computer.',
+  secure: 'Please open the app from its https:// link to log in.',
   server: 'Something went wrong. Please try again.',
 };
 
-/** Talks to the app's own local server, which keeps the accounts file. */
+/* Where accounts live:
+   - opened from the desktop shortcut: the laptop's server keeps them in data\users.json;
+   - opened as a website (e.g. GitHub Pages, no server): they are kept on this phone/browser.
+   Either way, passwords are stored only as salted PBKDF2-SHA256 hashes (100,000 rounds). */
+let accountMode = GLOBAL.get('accountMode', null); // 'server' | 'device' (remembered from last time)
+
+/** Talks to the app's own local server; if there is none, uses accounts kept on this device. */
 async function api(path, body) {
-  let res;
-  try {
-    res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  } catch { return { ok: false, error: 'offline' }; }
-  try { return await res.json(); } catch { return { ok: false, error: res.status === 404 || res.status === 405 ? 'offline' : 'server' }; }
+  if (accountMode !== 'device') {
+    let res = null;
+    try {
+      res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    } catch { res = null; }
+    let data = null;
+    if (res) { try { data = await res.json(); } catch { data = null; } }
+    if (data && typeof data.ok === 'boolean') { setAccountMode('server'); return data; }
+    if (res && res.status !== 404 && res.status !== 405 && res.status !== 501) return { ok: false, error: 'server' };
+    setAccountMode('device'); // no login server here (website): keep accounts on this device
+  }
+  return deviceApi(path, body || {});
+}
+function setAccountMode(m) {
+  if (accountMode === m) return;
+  accountMode = m;
+  GLOBAL.set('accountMode', m);
+  if (screen === 'login') render();
+}
+
+const PW_ITERATIONS = 100000;
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function hashPassword(password, saltBytes, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations }, key, 256);
+  return b64(bits);
+}
+function sameText(a, b) { // compare without leaking how close a guess was
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const deviceUsers = () => GLOBAL.get('accounts', []);
+const findDeviceUser = (users, name) => users.find(u => u.name.trim().toLowerCase() === name.trim().toLowerCase());
+
+/** Same answers as the laptop server, but the accounts are stored in this browser. */
+async function deviceApi(path, body) {
+  if (!crypto?.subtle) return { ok: false, error: 'secure' };
+  const users = deviceUsers();
+  const name = String(body.name || '').replace(/\s+/g, ' ').trim();
+  const check = async (u, pw) => u && sameText(await hashPassword(String(pw || ''), unb64(u.salt), u.iterations), u.hash);
+  switch (path) {
+    case '/api/users':
+      return { ok: true, users: users.map(u => u.name) };
+    case '/api/register': {
+      const pw = String(body.password || '');
+      if (name.length < 2 || name.length > 40) return { ok: false, error: 'name' };
+      if (pw.length < 4 || pw.length > 100) return { ok: false, error: 'password' };
+      if (findDeviceUser(users, name)) return { ok: false, error: 'exists' };
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const user = { id: uid().slice(0, 12), name, salt: b64(salt), hash: await hashPassword(pw, salt, PW_ITERATIONS), iterations: PW_ITERATIONS, created: new Date().toISOString() };
+      users.push(user);
+      if (!GLOBAL.set('accounts', users)) return { ok: false, error: 'server' };
+      return { ok: true, user: { id: user.id, name: user.name } };
+    }
+    case '/api/login': {
+      const u = findDeviceUser(users, name);
+      if (await check(u, body.password)) return { ok: true, user: { id: u.id, name: u.name } };
+      await sleep(700); // slows down guessing
+      return { ok: false, error: 'wrong' };
+    }
+    case '/api/change-password': {
+      const u = findDeviceUser(users, name);
+      if (!(await check(u, body.oldPassword))) { await sleep(700); return { ok: false, error: 'wrong' }; }
+      const n = String(body.newPassword || '');
+      if (n.length < 4 || n.length > 100) return { ok: false, error: 'password' };
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      Object.assign(u, { salt: b64(salt), hash: await hashPassword(n, salt, PW_ITERATIONS), iterations: PW_ITERATIONS });
+      GLOBAL.set('accounts', users);
+      return { ok: true };
+    }
+    default:
+      return { ok: false, error: 'server' };
+  }
+}
+
+/** Says where names and passwords are kept, depending on how the app was opened. */
+function accountNote() {
+  return accountMode === 'device'
+    ? '🔒 Names and passwords are saved only on this device, in this browser. Passwords are stored in a protected (hashed) form that cannot be read. Clearing the browser\'s data removes the accounts.'
+    : '🔒 Names and passwords are saved only on this computer, in the file data\\users.json. Passwords are stored in a protected (hashed) form that cannot be read.';
 }
 
 async function loadUserNames() {
@@ -1255,7 +1340,7 @@ const VIEWS = {
           <img class="login-logo" src="icon.svg" alt="">
           <h2 class="title center">Care Companion</h2>
           <p class="hint center">${reg ? 'Create your account — you only need your name and a password.' : 'Welcome! Please log in.'}</p>
-          <p class="hint center small-print wide-only">🔒 Names and passwords are saved only on this computer, in the file data\\users.json. Passwords are stored in a protected (hashed) form that cannot be read.</p>
+          <p class="hint center small-print wide-only">${esc(accountNote())}</p>
         </div>
         <div class="login-main">
           <div class="tabs" role="tablist">
@@ -1281,7 +1366,7 @@ const VIEWS = {
             <button type="submit" class="btn xl ${reg ? 'grad-pink' : 'grad-teal'}">${reg ? '✨ Create my account' : '🔓 Log in'}</button>
           </form>
           <button class="btn ghost switch-auth" data-act="auth-tab" data-tab="${reg ? 'login' : 'register'}">${reg ? 'I already have an account — 🔓 Log in' : 'New here? ✨ Create an account'}</button>
-          <p class="hint center small-print narrow-only">🔒 Names and passwords are saved only on this computer, in the file data\\users.json. Passwords are stored in a protected (hashed) form that cannot be read.</p>
+          <p class="hint center small-print narrow-only">${esc(accountNote())}</p>
         </div>
         </div>
       </div>`;
