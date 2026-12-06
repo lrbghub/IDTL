@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+  <meta charset="utf-8">
+  <!-- The app translates itself; stop the browser's own translator from interfering. -->
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Care Companion</title>
+  <meta name="description" content="Emergency SOS, medicine alarms, doctor appointments and family contacts with voice help in any language.">
+  <meta name="theme-color" content="#6A1B9A">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="top"></header>
+  <main id="app" aria-live="polite"></main>
+
+  <!-- Quick access button (all screens) -->
+  <button id="fab" class="fab" data-act="quick" aria-label="Quick help: ambulance, Blinkit, medicines">⚡<span>Quick</span></button>
+
+  <!-- Bottom sheet, medicine alarm, dialogs -->
+  <div id="sheet" class="sheet" hidden><div class="sheet-panel" role="dialog" aria-modal="true"></div></div>
+  <div id="alarm" class="alarm" hidden role="alertdialog" aria-live="assertive"></div>
+  <dialog id="dlg"></dialog>
+  <dialog id="camDlg" class="cam"></dialog>
+  <div id="toast" class="toast" popover="manual"></div>
+  <canvas id="confetti" hidden></canvas>
+
+  <script src="app.js"></script>
+</body>
+</html>
