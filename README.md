@@ -1,6 +1,6 @@
 [README.md](https://github.com/user-attachments/files/35940181/README.md) <br>#IDTL
 <br>link to access:  https://lrbghub.github.io/IDTL/web/.
-team members- K SUKANYA,LATHASHREE,LISHA BHAT,MAHALAKSHMI,MOKSHITHA,PREETIKA 
+<br>Team members- K SUKANYA,LATHASHREE,LISHA BHAT,MAHALAKSHMI,MOKSHITHA,PREETIKA 
 [# Care Companion
 
 An Android app for elderly users, with large buttons, high contrast and voice support.
